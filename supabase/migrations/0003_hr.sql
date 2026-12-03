@@ -17,17 +17,17 @@ end $$;
 revoke all on function app.pii_key() from public;
 
 create or replace function app.enc(t text) returns bytea
-language sql volatile security definer set search_path = app, public, pg_temp as $$
+language sql volatile security definer set search_path = app, extensions, public, pg_temp as $$
   select case when t is null or t = '' then null
               else pgp_sym_encrypt(t, app.pii_key(), 'cipher-algo=aes256') end
 $$;
 create or replace function app.dec(b bytea) returns text
-language sql stable security definer set search_path = app, public, pg_temp as $$
+language sql stable security definer set search_path = app, extensions, public, pg_temp as $$
   select case when b is null then null else pgp_sym_decrypt(b, app.pii_key()) end
 $$;
 -- بصمة للبحث/منع التكرار بدون كشف القيمة (HMAC)
 create or replace function app.blind(t text) returns text
-language sql stable security definer set search_path = app, public, pg_temp as $$
+language sql stable security definer set search_path = app, extensions, public, pg_temp as $$
   select case when t is null or t = '' then null
               else encode(hmac(regexp_replace(t, '\D', '', 'g'), app.pii_key(), 'sha256'), 'hex') end
 $$;
