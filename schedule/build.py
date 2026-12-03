@@ -19,7 +19,9 @@ p{font-size:20px;margin:12px 0;line-height:1.6}"""
 def cell(v):
     if v == "OFF": return '<td class="off">عطلة</td>'
     if v.startswith("G:"): return f'<td class="g">{html.escape(v[2:])}</td>'
-    if v.startswith("C:"): return f'<td class="c"><span>{html.escape(v[2:])}</span></td>'
+    if v.startswith("C:"):
+        lines = [f'<span class="t">{html.escape(l)}</span>' if any(ch.isdigit() for ch in l) else html.escape(l) for l in v[2:].split("\n")]
+        return f'<td class="c"><span>{"<br>".join(lines)}</span></td>'
     return f'<td><span class="t">{html.escape(v)}</span></td>' if any(ch.isdigit() for ch in v) else f'<td>{html.escape(v)}</td>'
 for b in w["branches"]:
     rows = ['<tr><th>القسم</th><th>الموظف</th><th>الشفت</th>' + "".join(f"<th>{d}<br>{n}</th>" for d, n in w["days"]) + "</tr>"]
