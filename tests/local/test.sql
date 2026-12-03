@@ -132,3 +132,60 @@ select pg_temp.ok((select count(*) from app.hr_month_report(current_date)) = 2 a
                   (select net from app.hr_month_report(current_date) where full_name='موظف إربد') = 350, 'monthly payroll computed on server');
 select pg_temp.ok((select count(*) from app.audit_log) > 10, 'owner reads audit log');
 \echo 'ALL TESTS PASSED'
+
+-- ===================== الكاشير والمحاسبة =====================
+reset role;
+insert into app.menu_categories(name) values ('الساندويشات');
+insert into app.menu_items(category_id, name, variant, price) values
+  (1,'ساندويش فلافل','عادي',0.35), (1,'ساندويش فلافل','كعك',0.50), (1,'ساندويش مقالي','تورتيلا',0.75);
+insert into app.menu_items(category_id, name, variant, price, available) values (1,'صنف موقوف','',1,false);
+insert into app.recipes values ((select id from app.menu_items where name='ساندويش فلافل' and variant='عادي'), (select id from app.items where name='عجينة فلافل'), 0.05);
+update app.items set last_cost = 2 where name='عجينة فلافل';
+insert into auth.users values ('00000000-0000-0000-0000-0000000000f6');
+insert into app.profiles(id, full_name) values ('00000000-0000-0000-0000-0000000000f6','كاشير إربد');
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a1',false);
+select app.admin_assign_role('00000000-0000-0000-0000-0000000000f6', (select id from app.roles where key='cashier'), (select id from app.locations where code='irbid'));
+
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000f6',false);
+select pg_temp.expect_error($q$select app.pos_open_shift((select id from app.locations where code='amman'), 0)$q$, 'FORBIDDEN');
+select pg_temp.ok(true, 'cashier cannot open shift in another branch');
+select app.pos_open_shift((select id from app.locations where code='irbid'), 10);
+select pg_temp.expect_error($q$select app.pos_open_shift((select id from app.locations where code='irbid'), 0)$q$, 'SHIFT_ALREADY_OPEN');
+-- البيع: السعر من الخادم حتى لو الشاشة بعتت سعر مختلف
+select app.pos_record_sale(jsonb_build_object('order_type','takeaway','payment','cash',
+  'lines', jsonb_build_array(jsonb_build_object('menu_item_id',(select id from app.menu_items where name='ساندويش فلافل' and variant='عادي'),'qty',4,'price',0.01))));
+select app.pos_record_sale(jsonb_build_object('order_type','delivery','payment','talabat','ref','605',
+  'lines', jsonb_build_array(jsonb_build_object('menu_item_id',(select id from app.menu_items where name='ساندويش مقالي'),'qty',2))));
+select app.pos_record_sale(jsonb_build_object('order_type','dine_in','payment','visa',
+  'lines', jsonb_build_array(jsonb_build_object('menu_item_id',(select id from app.menu_items where variant='كعك'),'qty',2))));
+select pg_temp.ok((select total from app.sales where no = 1) = 1.40, 'price taken from server menu (4 × 0.35 = 1.40)');
+select pg_temp.expect_error($q$select app.pos_record_sale(jsonb_build_object('order_type','takeaway','payment','cash','discount',0.5,'disc_reason','صاحب',
+  'lines', jsonb_build_array(jsonb_build_object('menu_item_id',(select id from app.menu_items where variant='كعك'),'qty',2))))$q$, 'pos.discount');
+select pg_temp.expect_error($q$select app.pos_record_sale(jsonb_build_object('order_type','takeaway','payment','cash',
+  'lines', jsonb_build_array(jsonb_build_object('menu_item_id',(select id from app.menu_items where name='صنف موقوف'),'qty',1))))$q$, 'unavailable');
+select pg_temp.expect_error($q$select app.pos_void_sale((select id from app.sales where no=1), 'غلط')$q$, 'FORBIDDEN');
+select pg_temp.expect_error($q$update app.sales set total = 0$q$, 'permission denied');
+select pg_temp.ok(true, 'cashier: no discount/void without permission, no tampering, no unavailable items');
+select app.pos_cash_move((select id from app.expense_categories where name='خضار'), 2, 'بندورة');
+select app.pos_cash_move((select id from app.expense_categories where name='مصاري من الإدارة'), 5, null);
+select pg_temp.expect_error($q$select app.pos_cash_move((select id from app.expense_categories where name='سلفة موظف'), 15, 'سلفة')$q$, 'pos.cash_approve');
+select pg_temp.ok(true, 'employee advance needs supervisor approval');
+-- إغلاق: المتوقع = 10 + 1.40 + 5 - 2 = 14.40 ؛ المعدود 14.00 ⇒ عجز 0.40
+select app.pos_close_shift((select id from app.shifts limit 1), 14.00, 1.00);
+select pg_temp.ok((select cash_diff from app.shifts limit 1) = -0.40, 'shift close: expected 14.40, short 0.40');
+select pg_temp.ok((select count(*) from app.journal_entries) = 0, 'cashier cannot read accounting');
+reset role;
+select pg_temp.ok((select sum(debit) = sum(credit) from app.journal_lines), 'journal entry balanced');
+select pg_temp.ok((select credit from app.journal_lines where account_code='4101') = 3.90, 'revenue 4101 = 3.90 (cash 1.40 + talabat 1.50 + visa 1.00)');
+select pg_temp.ok((select debit from app.journal_lines where account_code='1201') = 1.50, 'talabat receivable 1201 = 1.50');
+select pg_temp.ok((select debit from app.journal_lines where account_code='5199') = 0.40, 'cash shortage posted to 5199');
+select pg_temp.ok((select cost from app.menu_item_cost) = 0.100, 'recipe cost: 0.05 × 2 = 0.100 JOD');
+set role authenticated;
+select pg_temp.expect_error($q$select app.acc_post_manual('{"date":"2026-12-01","memo":"x","lines":[{"account":"1101","debit":5},{"account":"4101","credit":4}]}')$q$, 'FORBIDDEN');
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a1',false);
+select pg_temp.expect_error($q$select app.acc_post_manual('{"date":"2026-12-01","memo":"x","lines":[{"account":"1101","debit":5},{"account":"4101","credit":4}]}')$q$, 'UNBALANCED');
+select pg_temp.ok(true, 'unbalanced manual entry rejected');
+select pg_temp.expect_error($q$select app.pos_close_shift((select id from app.shifts limit 1), 1)$q$, 'SHIFT_CLOSED');
+select pg_temp.ok(true, 'shift cannot be closed/posted twice');
+\echo 'ALL POS/ACCOUNTING TESTS PASSED'
