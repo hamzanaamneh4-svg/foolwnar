@@ -195,7 +195,7 @@ select pg_temp.ok(true, 'shift cannot be closed/posted twice');
 \echo 'ALL POS/ACCOUNTING TESTS PASSED'
 reset role;
 select pg_temp.ok((select array_agg(proname::text order by proname) from pg_proc where pronamespace='app'::regnamespace
-  and has_function_privilege('anon', oid, 'execute')) = array['public_menu','public_place_order'], 'anon can execute only public_menu and public_place_order');
+  and has_function_privilege('anon', oid, 'execute')) <@ array['public_menu','public_place_order','public_place_order_v5'], 'anon can execute only the public functions');
 select pg_temp.ok(not has_function_privilege('authenticated','app.assert_balanced(uuid)','execute'), 'internal check functions not exposed');
 \echo 'HARDENING TESTS PASSED'
 
@@ -240,3 +240,14 @@ select app.pos_web_order_status((select id from app.pos_web_orders((select id fr
 select pg_temp.expect_error($q$select app.pos_web_order_status((select id from app.pos_web_orders((select id from app.locations where code='irbid')) order by order_no limit 1), 'new')$q$, 'BAD_TRANSITION');
 select pg_temp.ok(true, 'order status only moves forward');
 \echo 'WEB ORDER TESTS PASSED'
+
+-- v5: رقم الطلب وطريقة الدفع
+reset role; set role anon;
+select set_config('request.jwt.claim.sub','',false);
+select app.public_place_order_v5('{"branch":"irbid","phone":"0781112223","type":"pickup","ref":"FN-4821","pay":"cliq","lines":[{"category":"الفلافل","name":"فلافل عادي","variant":"","qty":2}]}');
+select app.public_place_order_v5('{"branch":"irbid","phone":"0781112224","type":"pickup","ref":"<script>","pay":"bitcoin","lines":[{"category":"الفلافل","name":"فلافل عادي","variant":"","qty":1}]}');
+reset role;
+select pg_temp.ok((select client_ref = 'FN-4821' and payment = 'cliq' from app.web_orders where client_ref = 'FN-4821'), 'v5 order keeps FN ref and CliQ payment');
+select pg_temp.ok((select client_ref is null and payment = 'cash' from app.web_orders order by order_no desc limit 1), 'bad ref/payment values are dropped, not stored');
+select pg_temp.ok(array['public_menu','public_place_order','public_place_order_v5'] = (select array_agg(proname::text order by proname) from pg_proc where pronamespace='app'::regnamespace and has_function_privilege('anon', oid, 'execute')), 'anon surface is exactly the 3 public functions');
+\echo 'V5 TESTS PASSED'
