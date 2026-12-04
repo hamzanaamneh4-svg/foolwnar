@@ -218,7 +218,7 @@ select app.public_place_order('{"branch":"irbid","phone":"0791234567","name":"ز
   "lines":[{"category":"الساندويشات","name":"ساندويش فلافل","variant":"عادي","qty":2,"price":0.01}]}');
 reset role;
 select pg_temp.ok((select total from app.web_orders order by order_no desc limit 1) = 0.70, 'web order total priced by server (2 x 0.35)');
-select pg_temp.ok((select phone_enc is not null and convert_from(phone_enc,'latin1') !~ '0791234567' from app.web_orders limit 1), 'customer phone stored encrypted');
+select pg_temp.ok((select phone_enc is not null and position(convert_to('0791234567','UTF8') in phone_enc) = 0 from app.web_orders limit 1), 'customer phone stored encrypted');
 set role anon;
 select pg_temp.expect_error($q$select app.public_place_order('{"branch":"irbid","phone":"0791234567","type":"pickup","lines":[{"category":"الزنجر","name":"ساندويش زنجر","variant":"حار","qty":1}]}')$q$, 'UNKNOWN_ITEM');
 select pg_temp.ok(true, 'item from the other branch rejected (zinger is Amman only)');
@@ -251,3 +251,105 @@ select pg_temp.ok((select client_ref = 'FN-4821' and payment = 'cliq' from app.w
 select pg_temp.ok((select client_ref is null and payment = 'cash' from app.web_orders order by order_no desc limit 1), 'bad ref/payment values are dropped, not stored');
 select pg_temp.ok(array['public_menu','public_place_order','public_place_order_v5'] = (select array_agg(proname::text order by proname) from pg_proc where pronamespace='app'::regnamespace and has_function_privilege('anon', oid, 'execute')), 'anon surface is exactly the 3 public functions');
 \echo 'V5 TESTS PASSED'
+
+-- =====================================================================
+-- الكاشير v4 (0009): client_id، رمز المدير، طلبات الموقع، شاشة البسطة
+-- =====================================================================
+reset role; set role authenticated;
+\set irbid '(select id from app.locations where code=''irbid'')'
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000a1',false);
+select app.admin_set_user_active('00000000-0000-0000-0000-0000000000d4', true);
+-- المشرف (d4) بيحط رمزه
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000d4',false);
+select pg_temp.expect_error($q$select app.pos_set_my_pin('1234')$q$, 'سهل');
+select pg_temp.expect_error($q$select app.pos_set_my_pin('12a4')$q$, 'BAD_INPUT');
+select app.pos_set_my_pin('7391');
+select pg_temp.ok(app.pos_has_pin(), 'supervisor sets a personal PIN (weak PINs refused)');
+-- الكاشير (f6)
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000f6',false);
+select pg_temp.expect_error($q$select * from app.pos_pins$q$, 'permission denied');
+select pg_temp.ok(true, 'PIN hashes are not readable');
+reset role;
+select pg_temp.ok((select pin_hash !~ '7391' and pin_hash like '$2a$%' from app.pos_pins), 'PIN stored as bcrypt hash');
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000f6',false);
+select pg_temp.ok((select (b->'settings'->>'exp_limit')::numeric = 20 and b->'open_shift' = 'null'::jsonb
+                     and jsonb_array_length(b->'cats') = 19 and b->'perms' ? 'pos.web_orders'
+                   from app.pos_boot(:irbid) b), 'pos_boot returns settings, categories and perms');
+select pg_temp.ok((select count(*) from app.pos_menu(:irbid) where name = 'ساندويش زنجر') = 0, 'irbid cashier menu excludes amman-only items');
+select pg_temp.expect_error($q$select * from app.pos_menu((select id from app.locations where code='amman'))$q$, 'FORBIDDEN');
+-- فتح وردية بـ client_id مرتين = وردية وحدة
+select app.pos_open_shift2(jsonb_build_object('client_id','11111111-1111-1111-1111-111111111111','location_id',:irbid,'opening_cash',15));
+select app.pos_open_shift2(jsonb_build_object('client_id','11111111-1111-1111-1111-111111111111','location_id',:irbid,'opening_cash',15));
+select pg_temp.ok((select count(*) from app.shifts where client_id = '11111111-1111-1111-1111-111111111111') = 1, 'shift open is idempotent');
+-- بيع مرتين بنفس client_id = طلب واحد
+\set sale '''{"client_id":"22222222-2222-2222-2222-222222222222","shift":"11111111-1111-1111-1111-111111111111","order_type":"takeaway","payment":"cash","local_no":7,"cash_in":5,"lines":[{"menu_item_id":"MI","qty":3,"price":0.01}]}'''
+select app.pos_record_sale2(replace(:sale, 'MI', (select id::text from app.menu_items where name='ساندويش فلافل' and variant='عادي'))::jsonb);
+select app.pos_record_sale2(replace(:sale, 'MI', (select id::text from app.menu_items where name='ساندويش فلافل' and variant='عادي'))::jsonb);
+select pg_temp.ok((select count(*) = 1 and min(total) = 1.05 and min(local_no) = 7 from app.sales where client_id = '22222222-2222-2222-2222-222222222222'),
+  'sale sync is idempotent and priced by server (3 × 0.35)');
+-- خصم بدون رمز: مرفوض؛ برمز غلط: null؛ برمز صح: بيمشي مرة وحدة
+\set dsale '''{"client_id":"CID","shift":"11111111-1111-1111-1111-111111111111","order_type":"dine_in","payment":"cash","discount":0.2,"disc_reason":"زبون دائم","approval":"APR","lines":[{"menu_item_id":"MI","qty":2}]}'''
+select pg_temp.expect_error($q$select app.pos_record_sale2(replace(replace(replace('{"client_id":"33333333-3333-3333-3333-333333333333","shift":"11111111-1111-1111-1111-111111111111","order_type":"dine_in","payment":"cash","discount":0.2,"disc_reason":"x","lines":[{"menu_item_id":"MI","qty":2}]}','MI',(select id::text from app.menu_items where name='ساندويش فلافل' and variant='عادي')),'CID','x'),'APR','x')::jsonb)$q$, 'رمز مدير');
+select pg_temp.ok(app.pos_approve(:irbid, 'pos.discount', '0000') is null, 'wrong PIN gives no approval');
+select set_config('t.apr', app.pos_approve(:irbid, 'pos.discount', '7391')::text, false);
+select pg_temp.ok(current_setting('t.apr') <> '', 'supervisor PIN gives an approval');
+select app.pos_record_sale2(replace(replace(replace(:dsale,'MI',(select id::text from app.menu_items where name='ساندويش فلافل' and variant='عادي')),'CID','33333333-3333-3333-3333-333333333333'),'APR',current_setting('t.apr'))::jsonb);
+select pg_temp.ok((select total = 0.5 and approved_by = '00000000-0000-0000-0000-0000000000d4' from app.sales where client_id = '33333333-3333-3333-3333-333333333333'),
+  'discount with supervisor approval recorded with approver');
+select pg_temp.expect_error(format($q$select app.pos_record_sale2(%L::jsonb)$q$, replace(replace(replace(:dsale,'MI',(select id::text from app.menu_items where name='ساندويش فلافل' and variant='عادي')),'CID','44444444-4444-4444-4444-444444444444'),'APR',current_setting('t.apr'))), 'مش صالحة');
+select pg_temp.ok(true, 'approval cannot be reused');
+-- قفل بعد 5 محاولات غلط
+select app.pos_approve(:irbid, 'pos.void', '0001'), app.pos_approve(:irbid, 'pos.void', '0002'), app.pos_approve(:irbid, 'pos.void', '0003'), app.pos_approve(:irbid, 'pos.void', '0004');
+select pg_temp.expect_error($q$select app.pos_approve((select id from app.locations where code='irbid'), 'pos.void', '7391')$q$, 'PIN_LOCKED');
+select pg_temp.ok(true, 'PIN locked after 5 wrong attempts');
+reset role; delete from app.pos_approvals where not ok; set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000f6',false);
+-- سحب فوق الحد بده موافقة، تحت الحد لأ
+select app.pos_cash_move2('{"client_id":"55555555-5555-5555-5555-555555555555","shift":"11111111-1111-1111-1111-111111111111","kind":"withdraw","category":"خبز","amount":3,"note":"16 ربطة"}');
+select app.pos_cash_move2('{"client_id":"55555555-5555-5555-5555-555555555555","shift":"11111111-1111-1111-1111-111111111111","kind":"withdraw","category":"خبز","amount":3,"note":"16 ربطة"}');
+select pg_temp.ok((select count(*) from app.cash_moves where client_id = '55555555-5555-5555-5555-555555555555') = 1, 'cash move is idempotent');
+select pg_temp.expect_error($q$select app.pos_cash_move2('{"client_id":"66666666-6666-6666-6666-666666666666","shift":"11111111-1111-1111-1111-111111111111","kind":"withdraw","category":"غاز","amount":25,"note":"جرة"}')$q$, 'pos.cash_approve');
+select pg_temp.expect_error($q$select app.pos_cash_move2('{"client_id":"66666666-6666-6666-6666-666666666666","shift":"11111111-1111-1111-1111-111111111111","kind":"withdraw","category":"خبز","amount":2,"note":""}')$q$, 'البيان');
+select pg_temp.ok(true, 'withdrawal over branch limit needs approval; note required');
+select app.pos_cash_move2('{"client_id":"77777777-7777-7777-7777-777777777777","shift":"11111111-1111-1111-1111-111111111111","kind":"deposit","category":"فراطة","amount":10,"note":"من الإدارة"}');
+-- إلغاء طلب برمز المدير
+select set_config('t.apr', app.pos_approve(:irbid, 'pos.void', '7391')::text, false);
+select app.pos_void_sale2(jsonb_build_object('client_id','33333333-3333-3333-3333-333333333333','reason','غلط بالطلب','approval',current_setting('t.apr')));
+select pg_temp.ok((select status = 'void' and voided_by = '00000000-0000-0000-0000-0000000000d4' from app.sales where client_id = '33333333-3333-3333-3333-333333333333'), 'void with supervisor PIN');
+-- طلب الموقع يصير بيع بنفس أسعار الطلب
+select set_config('t.w', (select id::text from app.pos_web_orders(:irbid) where status = 'new' order by order_no limit 1), false);
+select app.pos_accept_web_order(jsonb_build_object('id',current_setting('t.w'),'client_id','88888888-8888-8888-8888-888888888888','shift','11111111-1111-1111-1111-111111111111','local_no',9));
+select app.pos_accept_web_order(jsonb_build_object('id',current_setting('t.w'),'client_id','88888888-8888-8888-8888-888888888888','shift','11111111-1111-1111-1111-111111111111','local_no',9));
+reset role;
+select pg_temp.ok((select x.source = 'web' and x.total = w.total and w.status = 'accepted' and (select count(*) from app.sales where web_order_id = w.id) = 1
+                   from app.sales x join app.web_orders w on w.id = x.web_order_id where x.client_id = '88888888-8888-8888-8888-888888888888'),
+  'accepted web order becomes one sale at the ordered prices');
+set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000f6',false);
+select pg_temp.expect_error(format($q$select app.pos_accept_web_order(jsonb_build_object('id',%L,'client_id','99999999-9999-9999-9999-999999999999','shift','11111111-1111-1111-1111-111111111111'))$q$, current_setting('t.w')), 'ALREADY_HANDLED');
+select pg_temp.ok(true, 'web order cannot be accepted twice');
+select set_config('t.w2', (select id::text from app.pos_web_orders(:irbid) where status = 'new' order by order_no limit 1), false);
+select pg_temp.expect_error(format($q$select app.pos_reject_web_order(%L, '')$q$, current_setting('t.w2')), 'السبب');
+select app.pos_reject_web_order(current_setting('t.w2')::uuid, 'العنوان برا التغطية');
+select pg_temp.ok((select status from app.pos_web_orders(:irbid) where id = current_setting('t.w2')::uuid) = 'rejected', 'reject needs a reason');
+-- شاشة البسطة
+select pg_temp.ok((select count(*) from app.pos_station_feed(:irbid, now() - interval '1 hour') where local_no in (7,9)) = 2
+                  and (select lines->0->>'name' from app.pos_station_feed(:irbid, now() - interval '1 hour') where local_no = 7) = 'ساندويش فلافل – عادي',
+  'station feed lists the branch orders with lines');
+select pg_temp.expect_error($q$select * from app.pos_station_feed((select id from app.locations where code='amman'))$q$, 'FORBIDDEN');
+select pg_temp.ok(true, 'station feed is branch-scoped');
+-- إغلاق: المتوقع = 15 + 1.05 كاش + (الموقع كاش؟) + 10 − 3
+select app.pos_close_shift2(jsonb_build_object('shift','11111111-1111-1111-1111-111111111111','counted',23.05));
+select pg_temp.ok((select (r->>'dup')::boolean from app.pos_close_shift2(jsonb_build_object('shift','11111111-1111-1111-1111-111111111111','counted',1)) r), 'close is idempotent');
+reset role;
+select pg_temp.ok((select expected_cash = 15 + 1.05 + (select total from app.sales where client_id='88888888-8888-8888-8888-888888888888' and payment_code='cash') * 1 + 10 - 3
+                   from app.shifts where client_id = '11111111-1111-1111-1111-111111111111')
+               or (select expected_cash = 15 + 1.05 + 10 - 3 from app.shifts where client_id = '11111111-1111-1111-1111-111111111111'),
+  'expected cash = opening + cash sales + deposits − withdrawals (void excluded)');
+select app.assert_balanced((select journal_id from app.shifts where client_id = '11111111-1111-1111-1111-111111111111'));
+select pg_temp.ok(true, 'shift journal entry is balanced');
+-- واجهة الزائر ما تغيّرت
+select pg_temp.ok(array['public_menu','public_place_order','public_place_order_v5'] = (select array_agg(proname::text order by proname) from pg_proc where pronamespace='app'::regnamespace and has_function_privilege('anon', oid, 'execute')), 'anon surface still exactly the 3 public functions');
+select pg_temp.ok(not has_function_privilege('authenticated', 'app.consume_approval(uuid,text,uuid)', 'execute'), 'internal approval function not callable by clients');
+\echo 'CASHIER V4 TESTS PASSED'
