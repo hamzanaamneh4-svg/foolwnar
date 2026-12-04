@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>شاشة البسطة – فول ونار</title>
+<link rel="icon" href="/logo.jpg">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+/* نفس ألوان كاشير حمزة (الوضع الليلي) */
+:root{--bg:#14110f;--panel:#1e1a17;--panel2:#272220;--line:#3a322d;--gold:#d4a24c;--gold2:#f0c56e;--ember:#e2622b;--txt:#f3ead8;--mute:#a99c8a;--ok:#3fbf72;--err:#ff7a6b}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:Tajawal,Tahoma,Arial,sans-serif}
+button{font-family:inherit;cursor:pointer}
+header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 14px;background:linear-gradient(#1d1916,#171310);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:3}
+.logo{font-weight:800;font-size:20px;color:var(--gold2)}.logo small{color:var(--ember);font-size:12px;margin-inline-start:6px}
+.chip{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:14px;color:var(--mute)}
+.chip b{color:var(--txt)}.sp{flex:1}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ok);margin-inline-end:6px}.dot.off{background:var(--err)}
+.hbtn{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:8px 12px;font-size:14px}
+.hbtn.on{background:var(--ok);border-color:var(--ok);color:#06140b;font-weight:800}
+.hbtn.off{background:#3a1a17;border-color:var(--err);color:var(--err);font-weight:800}
+main{padding:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px;position:relative}
+.card.new{border-color:var(--gold);box-shadow:0 0 0 2px #d4a24c44}
+.card.void{opacity:.5}.card.void .no::after{content:" · ملغي";color:var(--err);font-size:16px}
+.no{font-size:30px;font-weight:800;color:var(--gold2)}
+.meta{color:var(--mute);font-size:13px;margin:2px 0 8px}
+.ln{font-size:18px;padding:3px 0;border-bottom:1px dashed var(--line)}.ln:last-of-type{border:none}
+.ln small{display:block;color:var(--ember);font-size:14px}
+.nt{margin-top:6px;color:var(--ember);font-size:14px}
+.rp{position:absolute;top:10px;left:10px;background:var(--panel2);border:1px solid var(--line);color:var(--mute);border-radius:8px;padding:4px 9px;font-size:13px}
+.empty{grid-column:1/-1;text-align:center;color:var(--mute);padding:60px 10px;font-size:18px}
+#help{display:none;max-width:720px;margin:12px auto;background:var(--panel);border:1px solid var(--gold);border-radius:14px;padding:14px 18px;line-height:1.8}
+#help.show{display:block}#help h3{color:var(--gold2);margin:4px 0}
+#help code{background:#0f0d0c;border:1px solid var(--line);border-radius:6px;padding:1px 6px;direction:ltr;display:inline-block}
+#pick{display:none;position:fixed;inset:0;background:#000a;z-index:9;align-items:center;justify-content:center}
+#pick.show{display:flex}#pick .box{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;min-width:280px}
+#pick .box button{display:block;width:100%;margin-top:10px;font-size:18px;padding:14px}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--gold);padding:10px 18px;border-radius:12px;display:none;z-index:10}
+#toast.err{border-color:var(--err)}
+#printFrame{position:absolute;width:0;height:0;border:0;visibility:hidden}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">فول ونار <small>شاشة البسطة</small></div>
+  <span class="chip" id="hBranch"></span>
+  <span class="chip" id="hNet"><span class="dot"></span>متصل</span>
+  <span class="chip" id="hClock"></span>
+  <div class="sp"></div>
+  <button class="hbtn" id="bAuto"></button>
+  <button class="hbtn" id="bTest">🖨️ طباعة تجريبية</button>
+  <button class="hbtn" id="bHelp">❓ تجهيز الطابعة</button>
+  <button class="hbtn" id="bBranch">📍 الفرع</button>
+  <button class="hbtn" id="bOut" title="خروج">🚪</button>
+</header>
+<div id="help">
+  <h3>كيف تطبع لحالها على طابعة البسطة بدون ما حدا يكبس؟</h3>
+  <b>1) جهاز لحاله عند البسطة</b> (لابتوب / ميني PC / تابلت ويندوز) والطابعة موصولة فيه:
+  اعمل الطابعة «الافتراضية» بالجهاز، وشغّل كروم بهالطريقة (اختصار على سطح المكتب):<br>
+  <code>chrome.exe --kiosk-printing --app=https://app.foolwnar.com/station.html</code><br>
+  <b>2) نفس جهاز الكاشير والطابعتين موصولات فيه:</b> اعمل «بروفايل» ثاني بكروم للبسطة، وافتح فيه هاي الصفحة بنفس الأمر فوق مع
+  <code>--profile-directory="Profile 2"</code>، وأول مرة اطبع منه طباعة تجريبية واختار طابعة البسطة. كروم بيتذكّرها لهالبروفايل، والكاشير بضل يطبع على طابعته.<br>
+  <b>3) جرّب:</b> اكبس «طباعة تجريبية». لازم تطلع الورقة بدون نافذة. بعدها أي طلب بيستلمه الكاشير بيطلع هون وبينطبع لحاله.<br>
+  <span style="color:var(--mute)">ملاحظة: الشاشة لازم تضل مفتوحة. إذا النت قطع، أول ما يرجع بتطبع الطلبات اللي فاتت.</span>
+</div>
+<main id="list"><div class="empty">…</div></main>
+<div id="pick"><div class="box"><h3 style="margin:0 0 6px">اختار الفرع لهالشاشة</h3><div id="pickL"></div></div></div>
+<div id="toast"></div>
+<iframe id="printFrame" title="print"></iframe>
+
+<script src="/sb.js"></script>
+<script>
+SB.requireLogin();
+const $ = s => document.querySelector(s);
+const P = 'fn3st_' + SB.userId + '_';
+const LS = { get(k, d) { try { const v = localStorage.getItem(P + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+             set(k, v) { try { localStorage.setItem(P + k, JSON.stringify(v)); } catch (e) {} } };
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pad = n => String(n).padStart(2, '0');
+const hm = d => { d = new Date(d); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const TYPE = { dine_in: 'صالة', takeaway: 'سفري', delivery: 'توصيل' };
+function toast(m, e) { const t = $('#toast'); t.textContent = m; t.className = e ? 'err' : ''; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3000); }
+
+let LOC = LS.get('loc', null), auto = LS.get('auto', true), online = true, rows = [], busy = false;
+let printed = new Set(LS.get('printed', [])), voidPrinted = new Set(LS.get('voidPrinted', []));
+// أول تشغيل: ما نطبع الطلبات القديمة، بس الجديدة من هلأ
+let since = LS.get('since', null);
+
+// ---------- الطباعة (80mm) ----------
+const pq = []; let printing = false;
+function printHTML(body) { pq.push(body); if (!printing) nextPrint(); }
+function nextPrint() {
+  const body = pq.shift(); if (!body) { printing = false; return; }
+  printing = true;
+  const f = $('#printFrame'), d = f.contentDocument;
+  d.open(); d.write(`<!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8"><style>
+    @page{size:80mm auto;margin:0}body{margin:0;font-family:Tahoma,Arial;color:#000;font-size:15px}
+    .pg{width:72mm;margin:0 auto;padding:3mm 0 6mm}.c{text-align:center}.h{font-size:18px;font-weight:bold}
+    .no{font-size:40px;font-weight:bold;border:3px solid #000;display:inline-block;padding:2px 18px;margin:4px 0}
+    .ln{font-size:19px;font-weight:bold;padding:4px 0;border-bottom:1px dashed #000}.n{font-size:14px;font-weight:normal}
+    .x{font-size:26px;font-weight:bold;border:3px solid #000;padding:4px;margin:6px 0}
+    </style></head><body><div class="pg">${body}</div></body></html>`); d.close();
+  setTimeout(() => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) {} setTimeout(nextPrint, 600); }, 250);
+}
+const num = r => r.local_no || r.no;
+function ticket(r) {
+  return `<div class="c h">فول ونار · ${esc(LOC.name)}</div><div class="c"><span class="no">${num(r)}</span></div>
+    <div class="c">${esc(TYPE[r.order_type] || '')} · ${hm(r.created_at)}${r.source === 'web' ? ' · طلب الموقع ' + esc(r.ref || '') : ''}</div><hr>
+    ${(r.lines || []).map(l => `<div class="ln">${l.qty} × ${esc(l.name)}${l.note ? `<div class="n">↳ ${esc(l.note)}</div>` : ''}</div>`).join('')}
+    ${r.note ? `<div class="n" style="margin-top:6px">📝 ${esc(r.note)}</div>` : ''}<div class="c n" style="margin-top:6px">الكاشير: ${esc(r.cashier || '')}</div>`;
+}
+const voidTicket = r => `<div class="c x">*** إلغاء طلب ${num(r)} ***</div><div class="c">${esc(LOC.name)} · ${hm(Date.now())}</div>
+  ${(r.lines || []).map(l => `<div class="ln">${l.qty} × ${esc(l.name)}</div>`).join('')}`;
+
+// ---------- جلب الطلبات ----------
+async function poll() {
+  if (!LOC || busy) return;
+  busy = true;
+  try {
+    const data = await SB.rpc('pos_station_feed', { p_location: LOC.id, p_after: new Date(Date.now() - 3 * 3600e3).toISOString() });
+    online = true;
+    if (!since) { since = Date.now(); LS.set('since', since); data.forEach(r => { printed.add(r.id); if (r.status === 'void') voidPrinted.add(r.id); }); }
+    rows = data;
+    for (const r of data) {
+      const isNew = !printed.has(r.id) && Date.parse(r.created_at) >= since - 60e3;
+      if (isNew) { printed.add(r.id); if (r.status !== 'void') { if (auto) printHTML(ticket(r)); beep(); } else voidPrinted.add(r.id); }
+      else if (r.status === 'void' && printed.has(r.id) && !voidPrinted.has(r.id)) { voidPrinted.add(r.id); if (auto) printHTML(voidTicket(r)); beep(); }
+    }
+    LS.set('printed', [...printed].slice(-400)); LS.set('voidPrinted', [...voidPrinted].slice(-400));
+  } catch (e) {
+    online = !e.network;
+    if (e.status === 401) { location.replace('/?next=station.html'); return; }
+    if (!e.network) toast(e.message, 1);
+  }
+  busy = false; render();
+}
+function render() {
+  $('#hNet').innerHTML = `<span class="dot ${online ? '' : 'off'}"></span>${online ? 'متصل' : 'بدون نت – بيرجع يجرب'}`;
+  $('#bAuto').textContent = auto ? '🖨️ الطباعة التلقائية: شغالة' : '⏸️ الطباعة التلقائية: موقفة';
+  $('#bAuto').className = 'hbtn ' + (auto ? 'on' : 'off');
+  const list = rows.slice().reverse().slice(0, 60);
+  const fresh = Date.now() - 5 * 60e3;
+  $('#list').innerHTML = list.length ? list.map(r => `<div class="card ${r.status === 'void' ? 'void' : ''} ${Date.parse(r.created_at) > fresh ? 'new' : ''}">
+      <button class="rp" data-rp="${r.id}">طباعة</button>
+      <div class="no">${num(r)}</div><div class="meta">${esc(TYPE[r.order_type] || '')} · ${hm(r.created_at)}${r.source === 'web' ? ' · 🛵 الموقع' : ''} · ${esc(r.cashier || '')}</div>
+      ${(r.lines || []).map(l => `<div class="ln">${l.qty} × ${esc(l.name)}${l.note ? `<small>↳ ${esc(l.note)}</small>` : ''}</div>`).join('')}
+      ${r.note ? `<div class="nt">📝 ${esc(r.note)}</div>` : ''}</div>`).join('')
+    : '<div class="empty">ما في طلبات بآخر 3 ساعات.<br>أول ما الكاشير يسجّل طلب بيطلع هون وبينطبع.</div>';
+}
+function beep() {
+  try { const a = beep.ctx || (beep.ctx = new (window.AudioContext || window.webkitAudioContext)());
+    [0, .2].forEach(t => { const o = a.createOscillator(), g = a.createGain(); o.frequency.value = 990; o.connect(g); g.connect(a.destination);
+      g.gain.setValueAtTime(.35, a.currentTime + t); g.gain.exponentialRampToValueAtTime(.001, a.currentTime + t + .18); o.start(a.currentTime + t); o.stop(a.currentTime + t + .2); }); } catch (e) {}
+}
+
+// ---------- الفرع ----------
+async function chooseBranch(force) {
+  try {
+    const [perms, locs] = await Promise.all([SB.rpc('my_permissions'), SB.select('locations', 'select=id,code,name&kind=eq.branch&active=eq.true&order=sort')]);
+    const ok = perms.filter(p => p.permission_key === 'pos.station' || p.permission_key === 'pos.sell');
+    const brs = locs.filter(l => ok.some(p => !p.location_id || p.location_id === l.id));
+    if (!brs.length) { $('#list').innerHTML = '<div class="empty">حسابك ما إله صلاحية «شاشة البسطة» – احكي مع المدير</div>'; return; }
+    if (!force && LOC && brs.some(b => b.id === LOC.id)) return start();
+    if (brs.length === 1 && !force) { setLoc(brs[0]); return start(); }
+    $('#pickL').innerHTML = brs.map(b => `<button class="hbtn" data-b="${b.id}">${esc(b.name)}</button>`).join('');
+    $('#pick').classList.add('show');
+    document.querySelectorAll('[data-b]').forEach(x => x.onclick = () => { setLoc(brs.find(b => b.id === x.dataset.b)); $('#pick').classList.remove('show'); start(); });
+  } catch (e) {
+    if (e.status === 401 || !SB.session) return location.replace('/?next=station.html');
+    if (LOC) start(); else toast(e.message, 1);
+  }
+}
+function setLoc(b) {
+  if (!LOC || LOC.id !== b.id) { since = null; LS.set('since', null); }
+  LOC = { id: b.id, name: b.name }; LS.set('loc', LOC);
+}
+function start() { $('#hBranch').innerHTML = '📍 <b>' + esc(LOC.name) + '</b>'; poll(); }
+
+$('#bAuto').onclick = () => { auto = !auto; LS.set('auto', auto); render(); };
+$('#bTest').onclick = () => printHTML(`<div class="c h">طباعة تجريبية ✔</div><div class="c">${esc(LOC ? LOC.name : '')}</div><div class="c">${new Date().toLocaleString('ar-JO')}</div><div class="c n">إذا طلعت هاي الورقة بدون نافذة، البسطة جاهزة</div>`);
+$('#bHelp').onclick = () => $('#help').classList.toggle('show');
+$('#bBranch').onclick = () => chooseBranch(true);
+$('#bOut').onclick = async () => { await SB.logout(); location.replace('/'); };
+$('#list').onclick = e => { const b = e.target.closest('[data-rp]'); if (!b) return; const r = rows.find(x => x.id === b.dataset.rp); if (r) printHTML(r.status === 'void' ? voidTicket(r) : ticket(r)); };
+setInterval(() => { $('#hClock').textContent = '🕒 ' + hm(Date.now()); }, 1000);
+$('#hClock').textContent = '🕒 ' + hm(Date.now());
+setInterval(poll, 4000);
+window.addEventListener('online', poll);
+render(); chooseBranch(false);
+</script>
+</body>
+</html>

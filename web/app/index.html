@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#14110f">
+<meta name="robots" content="noindex, nofollow">
+<title>فول ونار – نظام الموظفين</title>
+<link rel="icon" href="/logo.jpg">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#14110f;--panel:#1e1a17;--panel2:#272220;--line:#3a322d;--gold:#d4a24c;--gold2:#f0c56e;--ember:#e2622b;--txt:#f3ead8;--mute:#a99c8a;--ok:#3fbf72;--bad:#ff7a6b;--warn:#f0b44c}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--txt);font-family:Tajawal,Tahoma,Arial,sans-serif;font-size:15px;min-height:100%}
+button{font-family:inherit;cursor:pointer}
+input,select{font-family:inherit;font-size:16px;background:#0f0d0c;color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:11px;width:100%}
+input:focus{outline:none;border-color:var(--gold)}
+header{position:sticky;top:0;z-index:5;background:linear-gradient(#1d1916,#171310);border-bottom:1px solid var(--line);padding:10px 14px}
+.top{display:flex;align-items:center;gap:8px;max-width:760px;margin:auto}
+.logo{font-weight:800;font-size:20px;color:var(--gold2);flex:1;display:flex;align-items:center;gap:8px}
+.logo img{width:34px;height:34px;border-radius:9px}
+.logo small{color:var(--ember);font-size:12px}
+.ibtn{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:10px;height:38px;padding:0 12px;font-size:14px}
+main{padding:14px 12px 40px;max-width:760px;margin:auto}
+.hero{background:linear-gradient(135deg,#2b2117,#1e1a17);border:1px solid #4a3a24;border-radius:16px;padding:16px;margin-bottom:12px}
+.hero .l{color:var(--mute);font-size:13px}.hero .v{font-size:24px;font-weight:800;color:var(--gold2);margin:2px 0}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 14px;text-align:right;color:var(--txt);text-decoration:none;display:block;position:relative;min-height:110px}
+.tile:active{transform:scale(.98)}
+.tile b{display:block;font-size:30px;margin-bottom:6px}
+.tile span{font-weight:800;font-size:17px}
+.tile small{display:block;color:var(--mute);font-size:12px;margin-top:4px}
+.tile.soon{opacity:.45;pointer-events:none}
+.tile.soon::after{content:"قريباً";position:absolute;top:10px;left:10px;font-size:11px;background:var(--panel2);border-radius:6px;padding:2px 7px;color:var(--mute)}
+.box{max-width:400px;margin:8vh auto 0;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px}
+.box h2{margin:0 0 4px;color:var(--gold2)}.box p{color:var(--mute);margin:0 0 14px;font-size:14px}
+label{display:block;color:var(--mute);font-size:13px;margin:10px 0 5px}
+.btn{background:var(--panel2);border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:12px 14px;font-size:16px;width:100%;margin-top:14px}
+.btn.gold{background:var(--gold);color:#1b140c;border-color:var(--gold);font-weight:800}
+.btn:disabled{opacity:.5}
+.lnk{background:none;border:none;color:var(--gold2);text-decoration:underline;font-size:14px;padding:6px 0;margin-top:10px}
+.sec{font-weight:800;color:var(--gold2);margin:20px 2px 8px;font-size:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:10px}
+.msg{margin-top:10px;font-size:14px;min-height:20px}.bad{color:var(--bad)}.good{color:var(--ok)}.mute{color:var(--mute)}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--gold);color:var(--txt);padding:10px 18px;border-radius:12px;display:none;z-index:50;max-width:90vw}
+#toast.err{border-color:var(--bad)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="vLogin" hidden>
+  <div class="box">
+    <div style="text-align:center;margin-bottom:12px"><img src="/logo.jpg" alt="" style="width:72px;height:72px;border-radius:18px"></div>
+    <h2>نظام فول ونار</h2>
+    <p>للموظفين بس. سجّل دخول باسم المستخدم وكلمة السر اللي عطاك إياهم المدير.</p>
+    <form id="fLogin" autocomplete="on">
+      <label for="lUser">اسم المستخدم</label><input id="lUser" autocomplete="username" dir="ltr" autocapitalize="none" required>
+      <label for="lPass">كلمة السر</label><input id="lPass" type="password" autocomplete="current-password" dir="ltr" required>
+      <button class="btn gold" id="lGo">دخول</button>
+      <div class="msg bad" id="lMsg"></div>
+    </form>
+    <button class="lnk" id="toSetup">أول مرة؟ تجهيز حساب المالك</button>
+  </div>
+</div>
+
+<div id="vSetup" hidden>
+  <div class="box">
+    <h2>تجهيز حساب المالك</h2>
+    <p>مرة وحدة بس. بتحتاج «كود الإعداد». بعدها المالك بيعمل حسابات الموظفين من لوحة التحكم.</p>
+    <form id="fSetup">
+      <label>كود الإعداد</label><input id="sCode" dir="ltr" autocapitalize="characters" required>
+      <label>اسمك الكامل</label><input id="sName" required maxlength="80">
+      <label>اسم المستخدم (حروف إنجليزي صغيرة وأرقام)</label><input id="sUser" dir="ltr" autocapitalize="none" pattern="[a-z0-9_.]{3,30}" required>
+      <label>كلمة السر (8 خانات على الأقل)</label><input id="sPass" type="password" dir="ltr" autocomplete="new-password" minlength="8" required>
+      <label>أعد كلمة السر</label><input id="sPass2" type="password" dir="ltr" autocomplete="new-password" minlength="8" required>
+      <button class="btn gold" id="sGo">تجهيز الحساب</button>
+      <div class="msg bad" id="sMsg"></div>
+    </form>
+    <button class="lnk" id="toLogin">رجوع لتسجيل الدخول</button>
+  </div>
+</div>
+
+<div id="vHome" hidden>
+  <header><div class="top">
+    <div class="logo"><img src="/logo.jpg" alt="">فول ونار <small>نظام الموظفين</small></div>
+    <button class="ibtn" id="bMe">👤 حسابي</button>
+    <button class="ibtn" id="bOut">خروج</button>
+  </div></header>
+  <main>
+    <div class="hero"><div class="l">أهلاً</div><div class="v" id="hName">…</div><div class="l" id="hRoles"></div></div>
+    <div class="tiles" id="tiles"></div>
+    <div id="me" hidden>
+      <div class="sec">🔢 رمز المدير (PIN)</div>
+      <div class="card"><div class="mute" style="font-size:14px">للمشرفين: الرمز اللي بتكتبه على جهاز الكاشير لما تعطي خصم أو تلغي طلب. 4 إلى 8 أرقام، خاص فيك لحالك.</div>
+        <label>الرمز الجديد</label><input id="pin1" type="password" inputmode="numeric" maxlength="8" dir="ltr">
+        <label>أعده</label><input id="pin2" type="password" inputmode="numeric" maxlength="8" dir="ltr">
+        <button class="btn gold" id="pinGo">حفظ الرمز</button><div class="msg" id="pinMsg"></div></div>
+      <div class="sec">🔑 تغيير كلمة السر</div>
+      <div class="card"><label>كلمة السر الجديدة</label><input id="pw1" type="password" dir="ltr" autocomplete="new-password" minlength="8">
+        <label>أعدها</label><input id="pw2" type="password" dir="ltr" autocomplete="new-password" minlength="8">
+        <button class="btn gold" id="pwGo">تغيير</button><div class="msg" id="pwMsg"></div></div>
+    </div>
+  </main>
+</div>
+<div id="toast"></div>
+
+<script src="/sb.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+function toast(m, e) { const t = $('#toast'); t.textContent = m; t.className = e ? 'err' : ''; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3000); }
+const show = id => ['vLogin', 'vSetup', 'vHome'].forEach(v => $('#' + v).hidden = v !== id);
+const next = new URLSearchParams(location.search).get('next');
+const safeNext = n => n && /^[a-z0-9_-]+\.html$/.test(n) ? '/' + n : null;
+
+// الأقسام: كل قسم بيظهر بس لمين عنده صلاحيته
+const MODULES = [
+  { href: '/cashier.html', icon: '🧾', name: 'الكاشير', sub: 'البيع والورديات وطلبات الموقع', any: ['pos.sell'] },
+  { href: '/station.html', icon: '🖨️', name: 'شاشة البسطة', sub: 'طباعة الطلبات على طابعة البسطة', any: ['pos.station'] },
+  { href: '/dashboard.html', icon: '📊', name: 'لوحة التحكم', sub: 'المبيعات، المنيو، الموظفين والصلاحيات', any: ['pos.reports.view', 'admin.users.manage', 'menu.manage'], soon: true },
+  { href: '/warehouse.html', icon: '📦', name: 'المستودع', sub: 'الاستلام والتحويل والجرد', any: ['inventory.view'], soon: true },
+  { href: '/hr.html', icon: '👥', name: 'الموارد البشرية', sub: 'الموظفين والدوام والطلبات', any: ['hr.employees.view'], soon: true },
+  { href: '/accounting.html', icon: '📒', name: 'المحاسبة', sub: 'القيود وميزان المراجعة', any: ['accounting.view'], soon: true },
+];
+
+async function home() {
+  show('vHome');
+  try {
+    const [perms, prof] = await Promise.all([SB.rpc('my_permissions'), SB.select('profiles', 'select=full_name&id=eq.' + SB.userId)]);
+    const keys = new Set(perms.map(p => p.permission_key));
+    $('#hName').textContent = (prof[0] && prof[0].full_name) || '';
+    const mods = MODULES.filter(m => m.any.some(k => keys.has(k)));
+    $('#hRoles').textContent = mods.length ? 'اختار القسم' : 'حسابك لسا ما إله صلاحيات – احكي مع المدير';
+    $('#tiles').innerHTML = mods.map(m => `<a class="tile${m.soon ? ' soon' : ''}" href="${m.href}"><b>${m.icon}</b><span>${esc(m.name)}</span><small>${esc(m.sub)}</small></a>`).join('');
+    const go = safeNext(next);
+    if (go && mods.some(m => m.href === go && !m.soon)) location.replace(go);
+  } catch (e) {
+    if (!SB.session) return start();
+    toast(e.message, 1);
+  }
+}
+function start() {
+  if (SB.session) home(); else show('vLogin');
+}
+
+$('#fLogin').onsubmit = async e => {
+  e.preventDefault(); $('#lMsg').textContent = ''; $('#lGo').disabled = true;
+  try { await SB.login($('#lUser').value, $('#lPass').value); $('#lPass').value = ''; home(); }
+  catch (er) { $('#lMsg').textContent = er.message; }
+  $('#lGo').disabled = false;
+};
+$('#toSetup').onclick = () => show('vSetup');
+$('#toLogin').onclick = () => show('vLogin');
+$('#fSetup').onsubmit = async e => {
+  e.preventDefault(); $('#sMsg').textContent = '';
+  const u = $('#sUser').value.trim().toLowerCase(), p = $('#sPass').value;
+  if (p !== $('#sPass2').value) return $('#sMsg').textContent = 'كلمتين السر مش متطابقات';
+  $('#sGo').disabled = true;
+  try {
+    await SB.fn('staff', { action: 'bootstrap', code: $('#sCode').value.trim(), full_name: $('#sName').value.trim(), username: u, password: p });
+    await SB.login(u, p); toast('تم تجهيز حساب المالك ✔'); home();
+  } catch (er) {
+    $('#sMsg').textContent = ({ SETUP_CLOSED: 'التجهيز مسكّر – في مالك من قبل', BAD_CODE: 'كود الإعداد غلط', USERNAME_TAKEN: 'اسم المستخدم مأخوذ', BAD_INPUT: 'شيك الحقول' })[er.raw] || er.message;
+  }
+  $('#sGo').disabled = false;
+};
+$('#bOut').onclick = async () => { await SB.logout(); show('vLogin'); };
+$('#bMe').onclick = () => { $('#me').hidden = !$('#me').hidden; if (!$('#me').hidden) $('#me').scrollIntoView({ behavior: 'smooth' }); };
+$('#pinGo').onclick = async () => {
+  const a = $('#pin1').value, b = $('#pin2').value, m = $('#pinMsg');
+  if (!/^\d{4,8}$/.test(a)) { m.className = 'msg bad'; return m.textContent = 'الرمز لازم يكون 4 إلى 8 أرقام'; }
+  if (a !== b) { m.className = 'msg bad'; return m.textContent = 'الرمزين مش متطابقين'; }
+  try { await SB.rpc('pos_set_my_pin', { p_pin: a }); m.className = 'msg good'; m.textContent = 'انحفظ الرمز ✔'; $('#pin1').value = $('#pin2').value = ''; }
+  catch (e) { m.className = 'msg bad'; m.textContent = e.message; }
+};
+$('#pwGo').onclick = async () => {
+  const a = $('#pw1').value, b = $('#pw2').value, m = $('#pwMsg');
+  if (a.length < 8) { m.className = 'msg bad'; return m.textContent = '8 خانات على الأقل'; }
+  if (a !== b) { m.className = 'msg bad'; return m.textContent = 'مش متطابقات'; }
+  try { await SB.setPassword(a); m.className = 'msg good'; m.textContent = 'تغيّرت كلمة السر ✔'; $('#pw1').value = $('#pw2').value = ''; }
+  catch (e) { m.className = 'msg bad'; m.textContent = e.message; }
+};
+start();
+</script>
+</body>
+</html>
