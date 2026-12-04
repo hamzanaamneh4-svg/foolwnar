@@ -1,4 +1,4 @@
--- فول ونار — ملف النشر الكامل لـ Supabase (الهجرات + البيانات الأساسية). يُشغَّل مرة واحدة في SQL Editor.
+-- فول ونار — ملف النشر الكامل لـ Supabase (الهجرات + البيانات الأساسية). يُشغَّل مرة واحدة على قاعدة فارغة.
 begin;
 
 -- ===== supabase/migrations/0001_core.sql =====
@@ -1315,6 +1315,26 @@ grant insert, update, delete on app.recipes to authenticated;
 grant execute on function app.pos_open_shift(uuid, numeric), app.my_open_shift(), app.pos_record_sale(jsonb),
   app.pos_void_sale(uuid, text), app.pos_cash_move(smallint, numeric, text),
   app.pos_close_shift(uuid, numeric, numeric, text), app.acc_post_manual(jsonb) to authenticated;
+
+-- ===== supabase/migrations/0006_hardening.sql =====
+-- =====================================================================
+-- تشديد بعد فحص Supabase Security Advisor:
+-- الدوال المنشأة بعد 0004 أخذت صلاحية التنفيذ الافتراضية لـ PUBLIC (ومنها anon).
+-- الدوال كانت ترفض الزائر داخلياً، لكن نسحب الصلاحية من الجذر ونمنع تكرارها.
+-- =====================================================================
+alter default privileges in schema app revoke execute on functions from public;
+alter default privileges in schema app revoke execute on functions from anon;
+
+revoke execute on all functions in schema app from public, anon;
+-- دوال داخلية (تريغر/تحقق) لا تُستدعى من الواجهة
+revoke execute on function app.check_balanced(), app.assert_balanced(uuid) from authenticated;
+
+-- search_path ثابت لكل دوال app
+alter function app.uid()              set search_path = app, pg_temp;
+alter function app.touch_updated_at() set search_path = app, pg_temp;
+alter function app.next_item_code()   set search_path = app, pg_temp;
+alter function app.deny_change()      set search_path = app, pg_temp;
+alter function app.audit_redact(jsonb) set search_path = app, pg_temp;
 
 -- ===== supabase/seed/10_reference.sql =====
 -- المواقع (الفرع الأول = إربد مول، الفرع الثاني = مجمع عمان)

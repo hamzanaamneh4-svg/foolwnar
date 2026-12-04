@@ -189,3 +189,8 @@ select pg_temp.ok(true, 'unbalanced manual entry rejected');
 select pg_temp.expect_error($q$select app.pos_close_shift((select id from app.shifts limit 1), 1)$q$, 'SHIFT_CLOSED');
 select pg_temp.ok(true, 'shift cannot be closed/posted twice');
 \echo 'ALL POS/ACCOUNTING TESTS PASSED'
+reset role;
+select pg_temp.ok(not exists (select 1 from pg_proc where pronamespace='app'::regnamespace
+  and (has_function_privilege('anon', oid, 'execute'))), 'anon cannot execute any app function');
+select pg_temp.ok(not has_function_privilege('authenticated','app.assert_balanced(uuid)','execute'), 'internal check functions not exposed');
+\echo 'HARDENING TESTS PASSED'
