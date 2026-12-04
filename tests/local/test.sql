@@ -135,10 +135,14 @@ select pg_temp.ok((select count(*) from app.audit_log) > 10, 'owner reads audit 
 
 -- ===================== الكاشير والمحاسبة =====================
 reset role;
+-- بذرة منيو الموقع انحملت كاملة
+select pg_temp.ok((select count(*) from app.menu_items) = 96, 'site menu seeded (96 items)');
+-- منيو اختبار مستقل عن منيو البذور
+delete from app.menu_items; delete from app.menu_categories;
 insert into app.menu_categories(name) values ('الساندويشات');
 insert into app.menu_items(category_id, name, variant, price) values
-  (1,'ساندويش فلافل','عادي',0.35), (1,'ساندويش فلافل','كعك',0.50), (1,'ساندويش مقالي','تورتيلا',0.75);
-insert into app.menu_items(category_id, name, variant, price, available) values (1,'صنف موقوف','',1,false);
+  ((select id from app.menu_categories),'ساندويش فلافل','عادي',0.35), ((select id from app.menu_categories),'ساندويش فلافل','كعك',0.50), ((select id from app.menu_categories),'ساندويش مقالي','تورتيلا',0.75);
+insert into app.menu_items(category_id, name, variant, price, available) values ((select id from app.menu_categories),'صنف موقوف','',1,false);
 insert into app.recipes values ((select id from app.menu_items where name='ساندويش فلافل' and variant='عادي'), (select id from app.items where name='عجينة فلافل'), 0.05);
 update app.items set last_cost = 2 where name='عجينة فلافل';
 insert into auth.users values ('00000000-0000-0000-0000-0000000000f6');
@@ -190,7 +194,49 @@ select pg_temp.expect_error($q$select app.pos_close_shift((select id from app.sh
 select pg_temp.ok(true, 'shift cannot be closed/posted twice');
 \echo 'ALL POS/ACCOUNTING TESTS PASSED'
 reset role;
-select pg_temp.ok(not exists (select 1 from pg_proc where pronamespace='app'::regnamespace
-  and (has_function_privilege('anon', oid, 'execute'))), 'anon cannot execute any app function');
+select pg_temp.ok((select array_agg(proname::text order by proname) from pg_proc where pronamespace='app'::regnamespace
+  and has_function_privilege('anon', oid, 'execute')) = array['public_menu','public_place_order'], 'anon can execute only public_menu and public_place_order');
 select pg_temp.ok(not has_function_privilege('authenticated','app.assert_balanced(uuid)','execute'), 'internal check functions not exposed');
 \echo 'HARDENING TESTS PASSED'
+
+-- ===================== الموقع العام =====================
+reset role;
+insert into app.menu_categories(name) values ('الزنجر');
+insert into app.menu_items(category_id, name, variant, price, location_id) values
+  ((select id from app.menu_categories where name='الزنجر'),'ساندويش زنجر','حار',1.75,(select id from app.locations where code='amman'));
+insert into app.menu_categories(name) values ('الفلافل');
+insert into app.menu_items(category_id, name, variant, price) values ((select id from app.menu_categories where name='الفلافل'),'فلافل عادي','',0.05);
+set role anon;
+select set_config('request.jwt.claim.sub','',false);
+select pg_temp.ok((select count(*) from app.public_menu()) = 6 and (select branches from app.public_menu() where name='ساندويش زنجر') = array['amman'], 'anon sees the public menu with branch limits');
+select pg_temp.expect_error($q$select * from app.web_orders$q$, 'permission denied');
+select pg_temp.ok(true, 'anon cannot read web_orders table');
+select pg_temp.expect_error($q$select * from app.menu_items$q$, 'permission denied');
+select pg_temp.ok(true, 'anon cannot read menu tables directly');
+-- السعر من القاعدة مش من المتصفح
+select app.public_place_order('{"branch":"irbid","phone":"0791234567","name":"زبون","type":"pickup",
+  "lines":[{"category":"الساندويشات","name":"ساندويش فلافل","variant":"عادي","qty":2,"price":0.01}]}');
+reset role;
+select pg_temp.ok((select total from app.web_orders order by order_no desc limit 1) = 0.70, 'web order total priced by server (2 x 0.35)');
+select pg_temp.ok((select phone_enc is not null and convert_from(phone_enc,'latin1') !~ '0791234567' from app.web_orders limit 1), 'customer phone stored encrypted');
+set role anon;
+select pg_temp.expect_error($q$select app.public_place_order('{"branch":"irbid","phone":"0791234567","type":"pickup","lines":[{"category":"الزنجر","name":"ساندويش زنجر","variant":"حار","qty":1}]}')$q$, 'UNKNOWN_ITEM');
+select pg_temp.ok(true, 'item from the other branch rejected (zinger is Amman only)');
+select pg_temp.expect_error($q$select app.public_place_order('{"branch":"irbid","phone":"123","type":"pickup","lines":[{"category":"الفلافل","name":"فلافل عادي","variant":"","qty":1}]}')$q$, 'BAD_INPUT: phone');
+select pg_temp.expect_error($q$select app.public_place_order('{"branch":"irbid","phone":"0791234567","type":"delivery","lines":[{"category":"الفلافل","name":"فلافل عادي","variant":"","qty":1}]}')$q$, 'BAD_INPUT: address');
+select pg_temp.expect_error($q$select app.public_place_order('{"branch":"wh","phone":"0791234567","type":"pickup","lines":[{"category":"الفلافل","name":"فلافل عادي","variant":"","qty":1}]}')$q$, 'BAD_INPUT: branch');
+select pg_temp.ok(true, 'bad phone / missing address / non-branch rejected');
+select app.public_place_order('{"branch":"irbid","phone":"0791234567","type":"pickup","lines":[{"category":"الفلافل","name":"فلافل عادي","variant":"","qty":1}]}');
+select app.public_place_order('{"branch":"irbid","phone":"0791234567","type":"pickup","lines":[{"category":"الفلافل","name":"فلافل عادي","variant":"","qty":1}]}');
+select pg_temp.expect_error($q$select app.public_place_order('{"branch":"irbid","phone":"0791234567","type":"pickup","lines":[{"category":"الفلافل","name":"فلافل عادي","variant":"","qty":1}]}')$q$, 'RATE_LIMIT');
+select pg_temp.ok(true, '4th order from same phone within 10 minutes is blocked');
+-- الكاشير: فرعه بس
+reset role; set role authenticated;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-0000000000f6',false);
+select pg_temp.ok((select phone from app.pos_web_orders((select id from app.locations where code='irbid')) limit 1) = '0791234567', 'irbid cashier sees decrypted phone of irbid orders');
+select pg_temp.expect_error($q$select * from app.pos_web_orders((select id from app.locations where code='amman'))$q$, 'FORBIDDEN');
+select pg_temp.ok(true, 'irbid cashier cannot see amman orders');
+select app.pos_web_order_status((select id from app.pos_web_orders((select id from app.locations where code='irbid')) order by order_no limit 1), 'accepted');
+select pg_temp.expect_error($q$select app.pos_web_order_status((select id from app.pos_web_orders((select id from app.locations where code='irbid')) order by order_no limit 1), 'new')$q$, 'BAD_TRANSITION');
+select pg_temp.ok(true, 'order status only moves forward');
+\echo 'WEB ORDER TESTS PASSED'

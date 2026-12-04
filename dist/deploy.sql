@@ -1336,6 +1336,161 @@ alter function app.next_item_code()   set search_path = app, pg_temp;
 alter function app.deny_change()      set search_path = app, pg_temp;
 alter function app.audit_redact(jsonb) set search_path = app, pg_temp;
 
+-- ===== supabase/migrations/0007_web_orders.sql =====
+-- =====================================================================
+-- الموقع العام: المنيو للزبائن + الطلب أونلاين
+-- الزائر (anon) لا يلمس أي جدول. يستدعي دالتين فقط:
+--   public_menu()         : المنيو المتوفر (بدون تكلفة ولا وصفات)
+--   public_place_order()  : يسجّل طلب؛ الأسعار من القاعدة لا من المتصفح،
+--                           الهاتف والعنوان والموقع مشفّرة، مع حد للتكرار.
+-- الكاشير يشوف طلبات فرعه فقط بصلاحية pos.web_orders.
+-- =====================================================================
+
+alter table app.menu_items add column if not exists note text not null default '' check (length(note) <= 60);
+
+create sequence app.web_order_seq;
+
+create table app.web_orders (
+  id            uuid primary key default gen_random_uuid(),
+  order_no      bigint not null default nextval('app.web_order_seq') unique,
+  location_id   uuid not null references app.locations(id),
+  customer_name text check (length(customer_name) <= 40),
+  phone_enc     bytea not null,
+  phone_blind   text not null,
+  order_type    text not null check (order_type in ('delivery','pickup')),
+  address_enc   bytea,
+  geo_enc       bytea,
+  note          text check (length(note) <= 200),
+  consent       boolean not null default false,
+  lines         jsonb not null,           -- لقطة: الاسم والسعر والكمية والملاحظة وقت الطلب
+  total         numeric(10,3) not null check (total >= 0),
+  status        text not null default 'new' check (status in ('new','accepted','rejected','done')),
+  handled_by    uuid references app.profiles(id),
+  handled_at    timestamptz,
+  created_at    timestamptz not null default now(),
+  purge_after   date not null default (current_date + 90)   -- حذف بيانات الزبون الشخصية بعد 90 يوم
+);
+create index web_orders_loc_time on app.web_orders (location_id, created_at desc);
+create index web_orders_phone_time on app.web_orders (phone_blind, created_at desc);
+create trigger t_audit after insert or update or delete on app.web_orders for each row execute function app.audit_trigger();
+alter table app.web_orders enable row level security;   -- لا سياسات: الوصول عبر الدوال فقط
+
+-- ---------- المنيو العام ----------
+create or replace function app.public_menu() returns table (
+  category text, cat_sort int, name text, variant text, price numeric, available boolean, note text, sort int, branches text[]
+)
+language sql stable security definer set search_path = app, pg_temp as $$
+  select c.name, c.sort, m.name, m.variant, m.price, m.available, m.note, m.sort,
+         case when m.location_id is null then null else array[l.code] end
+  from app.menu_items m
+  join app.menu_categories c on c.id = m.category_id
+  left join app.locations l on l.id = m.location_id
+  order by c.sort, m.sort, m.name, m.variant
+$$;
+
+-- ---------- تسجيل طلب من الموقع ----------
+create or replace function app.public_place_order(p jsonb) returns bigint
+language plpgsql volatile security definer set search_path = app, pg_temp as $$
+declare
+  v_loc   app.locations%rowtype;
+  v_phone text := regexp_replace(coalesce(p->>'phone',''), '\D', '', 'g');
+  v_type  text := p->>'type';
+  v_blind text;
+  l jsonb; m app.menu_items%rowtype; q int; v_note text;
+  v_lines jsonb := '[]'::jsonb; v_total numeric := 0; v_no bigint;
+begin
+  select * into v_loc from app.locations where code = p->>'branch' and kind = 'branch';
+  if not found then raise exception 'BAD_INPUT: branch'; end if;
+
+  -- 07XXXXXXXX أو 9627XXXXXXXX
+  if v_phone ~ '^9627\d{8}$' then v_phone := '0' || substr(v_phone, 4); end if;
+  if v_phone !~ '^07\d{8}$' then raise exception 'BAD_INPUT: phone'; end if;
+  if v_type not in ('delivery','pickup') then raise exception 'BAD_INPUT: type'; end if;
+  if v_type = 'delivery' and length(coalesce(p->>'address','')) < 4 and coalesce(p->>'geo','') = '' then
+    raise exception 'BAD_INPUT: address';
+  end if;
+  if coalesce(p->>'geo','') <> '' and (p->>'geo') !~ '^-?\d{1,3}\.\d{1,7},-?\d{1,3}\.\d{1,7}$' then
+    raise exception 'BAD_INPUT: geo';
+  end if;
+  if jsonb_typeof(p->'lines') <> 'array' or jsonb_array_length(p->'lines') not between 1 and 40 then
+    raise exception 'BAD_INPUT: lines';
+  end if;
+
+  v_blind := app.blind(v_phone);
+  -- حد التكرار: 3 طلبات لكل رقم كل 10 دقائق، و 120 طلب للفرع كل 10 دقائق
+  if (select count(*) from app.web_orders where phone_blind = v_blind and created_at > now() - interval '10 minutes') >= 3
+     or (select count(*) from app.web_orders where location_id = v_loc.id and created_at > now() - interval '10 minutes') >= 120 then
+    raise exception 'RATE_LIMIT';
+  end if;
+
+  for l in select * from jsonb_array_elements(p->'lines') loop
+    q := (l->>'qty')::int;
+    if q is null or q not between 1 and 50 then raise exception 'BAD_INPUT: qty'; end if;
+    select mi.* into m from app.menu_items mi join app.menu_categories c on c.id = mi.category_id
+     where c.name = l->>'category' and mi.name = l->>'name' and mi.variant = coalesce(l->>'variant','')
+       and (mi.location_id is null or mi.location_id = v_loc.id)
+     order by mi.location_id nulls last limit 1;
+    if not found then raise exception 'UNKNOWN_ITEM: %', left(l->>'name', 60); end if;
+    if not m.available then raise exception 'UNAVAILABLE: %', m.name; end if;
+    v_note := left(btrim(coalesce(l->>'note','')), 80);
+    v_lines := v_lines || jsonb_build_object('menu_item_id', m.id, 'name', m.name, 'variant', m.variant,
+                                             'price', m.price, 'qty', q, 'note', nullif(v_note,''));
+    v_total := v_total + m.price * q;
+  end loop;
+
+  insert into app.web_orders(location_id, customer_name, phone_enc, phone_blind, order_type, address_enc, geo_enc,
+                             note, consent, lines, total)
+  values (v_loc.id, nullif(left(btrim(coalesce(p->>'name','')), 40), ''), app.enc(v_phone), v_blind, v_type,
+          case when v_type = 'delivery' then app.enc(left(btrim(coalesce(p->>'address','')), 150)) end,
+          case when v_type = 'delivery' then app.enc(nullif(p->>'geo','')) end,
+          nullif(left(btrim(coalesce(p->>'note','')), 200), ''), coalesce((p->>'consent')::boolean, false),
+          v_lines, v_total)
+  returning order_no into v_no;
+  return v_no;
+end $$;
+
+-- ---------- شاشة الكاشير: طلبات الموقع لفرعه ----------
+create or replace function app.pos_web_orders(p_location uuid, p_since timestamptz default now() - interval '24 hours')
+returns table (id uuid, order_no bigint, created_at timestamptz, status text, customer_name text, phone text,
+               order_type text, address text, geo text, note text, lines jsonb, total numeric)
+language plpgsql stable security definer set search_path = app, pg_temp as $$
+begin
+  perform app.require_perm('pos.web_orders', p_location);
+  return query
+    select w.id, w.order_no, w.created_at, w.status, w.customer_name, app.dec(w.phone_enc), w.order_type,
+           app.dec(w.address_enc), app.dec(w.geo_enc), w.note, w.lines, w.total
+    from app.web_orders w
+    where w.location_id = p_location and w.created_at >= p_since
+    order by w.created_at desc;
+end $$;
+
+create or replace function app.pos_web_order_status(p_id uuid, p_status text) returns void
+language plpgsql security definer set search_path = app, pg_temp as $$
+declare v_loc uuid; v_old text;
+begin
+  select location_id, status into v_loc, v_old from app.web_orders where id = p_id for update;
+  if not found then raise exception 'NOT_FOUND'; end if;
+  perform app.require_perm('pos.web_orders', v_loc);
+  if not ((v_old = 'new' and p_status in ('accepted','rejected')) or (v_old = 'accepted' and p_status = 'done')) then
+    raise exception 'BAD_TRANSITION: % -> %', v_old, p_status;
+  end if;
+  update app.web_orders set status = p_status, handled_by = auth.uid(), handled_at = now() where id = p_id;
+end $$;
+
+-- حذف بيانات الزبائن الشخصية المنتهية (يُشغَّل يومياً)
+create or replace function app.purge_web_orders() returns int
+language sql security definer set search_path = app, pg_temp as $$
+  with u as (update app.web_orders set phone_enc = '\x'::bytea, address_enc = null, geo_enc = null, customer_name = null
+             where purge_after < current_date and phone_enc <> '\x'::bytea returning 1)
+  select count(*)::int from u
+$$;
+
+revoke execute on function app.public_menu(), app.public_place_order(jsonb), app.pos_web_orders(uuid, timestamptz),
+  app.pos_web_order_status(uuid, text), app.purge_web_orders() from public;
+grant usage on schema app to anon;
+grant execute on function app.public_menu(), app.public_place_order(jsonb) to anon, authenticated;
+grant execute on function app.pos_web_orders(uuid, timestamptz), app.pos_web_order_status(uuid, text) to authenticated;
+
 -- ===== supabase/seed/10_reference.sql =====
 -- المواقع (الفرع الأول = إربد مول، الفرع الثاني = مجمع عمان)
 insert into app.locations(code, name, kind, sort) values
@@ -1586,6 +1741,112 @@ insert into app.role_permissions(role_id, permission_key)
     when 'finance'    then array['pos.reports.view','accounting.view','accounting.post']
   end) as x
   where r.key in ('cashier','supervisor','manager','finance');
+
+-- ===== supabase/seed/40_menu.sql =====
+-- المنيو كما في موقع حمزة (v3). الفرع: null = الفرعين. زنجر وتورتيلا بمجمع عمان فقط، الخبز بإربد مول فقط.
+insert into app.menu_categories(name, sort) values ('الساندويشات', 1), ('الزنجر', 2), ('الفلافل', 3), ('العلب', 4), ('الفتة', 5), ('القلايات', 6), ('البطاطا والإضافات', 7), ('المشروبات', 8);
+insert into app.menu_items(category_id, name, variant, price, available, note, location_id, sort) values
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش فلافل', 'عادي', 0.35, true, '', null, 1),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش فلافل', 'كعك', 0.5, true, '', null, 2),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش فلافل', 'تورتيلا', 0.6, true, '', (select id from app.locations where code='amman'), 3),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش فلافل مع مقالي', 'عادي', 0.45, true, '', null, 4),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش فلافل مع مقالي', 'كعك', 0.6, true, '', null, 5),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش فلافل مع مقالي', 'تورتيلا', 0.7, true, '', (select id from app.locations where code='amman'), 6),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش فول', 'عادي', 0.45, true, '', null, 7),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش فول', 'كعك', 0.6, true, '', null, 8),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش فول', 'تورتيلا', 0.7, true, '', (select id from app.locations where code='amman'), 9),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش مقالي', 'عادي', 0.6, true, '', null, 10),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش مقالي', 'كعك', 0.75, true, '', null, 11),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش مقالي', 'تورتيلا', 0.75, true, '', (select id from app.locations where code='amman'), 12),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش بيض ونقانق', 'عادي', 0.5, true, '', null, 13),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش بيض ونقانق', 'كعك', 0.75, true, '', null, 14),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش بيض ونقانق', 'تورتيلا', 0.75, true, '', (select id from app.locations where code='amman'), 15),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش بيض', 'عادي', 0.5, true, '', null, 16),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش بيض', 'كعك', 0.75, true, '', null, 17),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش بيض', 'تورتيلا', 0.75, true, '', (select id from app.locations where code='amman'), 18),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش كبدة', 'عادي', 0.5, true, '', null, 19),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش كبدة', 'كعك', 0.75, true, '', null, 20),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش كبدة', 'تورتيلا', 0.75, true, '', (select id from app.locations where code='amman'), 21),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش بطاطا', 'عادي', 0.6, true, '', null, 22),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش بطاطا', 'كعك', 0.75, true, '', null, 23),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش بطاطا', 'تورتيلا', 0.75, true, '', (select id from app.locations where code='amman'), 24),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش بطاطا مع تشيز', 'عادي', 0.85, true, '', null, 25),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش بطاطا مع تشيز', 'كعك', 1, true, '', null, 26),
+  ((select id from app.menu_categories where name='الساندويشات'), 'ساندويش بطاطا مع تشيز', 'تورتيلا', 1, true, '', (select id from app.locations where code='amman'), 27),
+  ((select id from app.menu_categories where name='الزنجر'), 'ساندويش زنجر', 'حار', 1.75, true, '', (select id from app.locations where code='amman'), 28),
+  ((select id from app.menu_categories where name='الزنجر'), 'ساندويش زنجر', 'حلو', 1.75, true, '', (select id from app.locations where code='amman'), 29),
+  ((select id from app.menu_categories where name='الفلافل'), 'فلافل عادي', '', 0.05, true, 'حبتين', null, 30),
+  ((select id from app.menu_categories where name='الفلافل'), 'فلافل محشي', '', 0.15, true, 'حبة', null, 31),
+  ((select id from app.menu_categories where name='الفلافل'), 'فلافل محشي جبنة', '', 0.2, true, 'حبة', null, 32),
+  ((select id from app.menu_categories where name='الفلافل'), 'فلافل محشي مكسرات', '', 0.25, true, 'حبة', null, 33),
+  ((select id from app.menu_categories where name='العلب'), 'حمص', 'صغير', 0.6, true, '', null, 34),
+  ((select id from app.menu_categories where name='العلب'), 'حمص', 'وسط', 0.8, true, '', null, 35),
+  ((select id from app.menu_categories where name='العلب'), 'حمص', 'كبير', 1, true, '', null, 36),
+  ((select id from app.menu_categories where name='العلب'), 'حمص', 'كرتون', 1.5, true, '', null, 37),
+  ((select id from app.menu_categories where name='العلب'), 'حمص', 'عائلي', 1.7, true, '', null, 38),
+  ((select id from app.menu_categories where name='العلب'), 'فول', 'صغير', 0.6, true, '', null, 39),
+  ((select id from app.menu_categories where name='العلب'), 'فول', 'وسط', 0.8, true, '', null, 40),
+  ((select id from app.menu_categories where name='العلب'), 'فول', 'كبير', 1, true, '', null, 41),
+  ((select id from app.menu_categories where name='العلب'), 'فول', 'كرتون', 1.5, true, '', null, 42),
+  ((select id from app.menu_categories where name='العلب'), 'فول', 'عائلي', 1.7, true, '', null, 43),
+  ((select id from app.menu_categories where name='العلب'), 'مسبحة', 'صغير', 0.6, true, '', null, 44),
+  ((select id from app.menu_categories where name='العلب'), 'مسبحة', 'وسط', 0.8, true, '', null, 45),
+  ((select id from app.menu_categories where name='العلب'), 'مسبحة', 'كبير', 1, true, '', null, 46),
+  ((select id from app.menu_categories where name='العلب'), 'مسبحة', 'كرتون', 1.5, true, '', null, 47),
+  ((select id from app.menu_categories where name='العلب'), 'مسبحة', 'عائلي', 1.7, true, '', null, 48),
+  ((select id from app.menu_categories where name='العلب'), 'متبل', 'صغير', 0.6, true, '', null, 49),
+  ((select id from app.menu_categories where name='العلب'), 'متبل', 'وسط', 0.8, true, '', null, 50),
+  ((select id from app.menu_categories where name='العلب'), 'متبل', 'كبير', 1, true, '', null, 51),
+  ((select id from app.menu_categories where name='العلب'), 'متبل', 'كرتون', 1.5, true, '', null, 52),
+  ((select id from app.menu_categories where name='العلب'), 'متبل', 'عائلي', 1.7, true, '', null, 53),
+  ((select id from app.menu_categories where name='العلب'), 'قدسية', 'صغير', 0.6, true, '', null, 54),
+  ((select id from app.menu_categories where name='العلب'), 'قدسية', 'وسط', 0.8, true, '', null, 55),
+  ((select id from app.menu_categories where name='العلب'), 'قدسية', 'كبير', 1, true, '', null, 56),
+  ((select id from app.menu_categories where name='العلب'), 'قدسية', 'كرتون', 1.5, true, '', null, 57),
+  ((select id from app.menu_categories where name='العلب'), 'قدسية', 'عائلي', 1.7, true, '', null, 58),
+  ((select id from app.menu_categories where name='العلب'), 'حمص بيروتي', 'صغير', 0.6, true, '', null, 59),
+  ((select id from app.menu_categories where name='العلب'), 'حمص بيروتي', 'وسط', 0.8, true, '', null, 60),
+  ((select id from app.menu_categories where name='العلب'), 'حمص بيروتي', 'كبير', 1, true, '', null, 61),
+  ((select id from app.menu_categories where name='العلب'), 'حمص بيروتي', 'كرتون', 1.5, true, '', null, 62),
+  ((select id from app.menu_categories where name='العلب'), 'حمص بيروتي', 'عائلي', 1.7, true, '', null, 63),
+  ((select id from app.menu_categories where name='الفتة'), 'فتة سادة', '', 1.75, true, '', null, 64),
+  ((select id from app.menu_categories where name='الفتة'), 'فتة لحمة', '', 2.75, true, '', null, 65),
+  ((select id from app.menu_categories where name='القلايات'), 'قلاية بندورة سادة', '', 1.25, true, '', null, 66),
+  ((select id from app.menu_categories where name='القلايات'), 'قلاية بندورة مع لحمة', '', 2.25, true, '', null, 67),
+  ((select id from app.menu_categories where name='القلايات'), 'قلاية بندورة مع بيض', '', 1.75, true, '', null, 68),
+  ((select id from app.menu_categories where name='القلايات'), 'قلاية حمص مع لحمة', '', 2.5, true, '', null, 69),
+  ((select id from app.menu_categories where name='القلايات'), 'قلاية بيض سادة', '', 1.25, true, '', null, 70),
+  ((select id from app.menu_categories where name='القلايات'), 'قلاية بيض مكس أجبان', '', 1.75, true, '', null, 71),
+  ((select id from app.menu_categories where name='القلايات'), 'قلاية بيض مع لحمة', '', 2, true, '', null, 72),
+  ((select id from app.menu_categories where name='القلايات'), 'قلاية نقانق مع بيض', '', 1.5, true, '', null, 73),
+  ((select id from app.menu_categories where name='القلايات'), 'قلاية بيض مسلوق', '', 1.25, true, '', null, 74),
+  ((select id from app.menu_categories where name='القلايات'), 'قلاية كبدة', '', 1.6, true, '', null, 75),
+  ((select id from app.menu_categories where name='القلايات'), 'قلاية مقالي', '', 1, true, 'بطاطا وبيتنجان', null, 76),
+  ((select id from app.menu_categories where name='البطاطا والإضافات'), 'علبة بطاطا', '', 0.75, true, '', null, 77),
+  ((select id from app.menu_categories where name='البطاطا والإضافات'), 'علبة بطاطا تشيز', '', 1, true, '', null, 78),
+  ((select id from app.menu_categories where name='البطاطا والإضافات'), 'صحن بطاطا', '', 1, true, '', null, 79),
+  ((select id from app.menu_categories where name='البطاطا والإضافات'), 'صحن بطاطا تشيز', '', 1.25, true, '', null, 80),
+  ((select id from app.menu_categories where name='البطاطا والإضافات'), 'حمص حب', '', 0.5, true, '', null, 81),
+  ((select id from app.menu_categories where name='البطاطا والإضافات'), 'علبة سلطة طحينية', '', 0.5, true, '', null, 82),
+  ((select id from app.menu_categories where name='البطاطا والإضافات'), 'صحن سرفيس', '', 0.5, true, '', null, 83),
+  ((select id from app.menu_categories where name='البطاطا والإضافات'), 'خبز', '', 0.4, true, '', (select id from app.locations where code='irbid'), 84),
+  ((select id from app.menu_categories where name='البطاطا والإضافات'), 'بيض مسلوق', '', 0.15, true, 'حبة', null, 85),
+  ((select id from app.menu_categories where name='البطاطا والإضافات'), 'مخلل', '', 0.25, true, '', null, 86),
+  ((select id from app.menu_categories where name='البطاطا والإضافات'), 'علبة شطة', '', 0.25, true, '', null, 87),
+  ((select id from app.menu_categories where name='البطاطا والإضافات'), 'علبة تتبيلة', '', 0.25, true, '', null, 88),
+  ((select id from app.menu_categories where name='البطاطا والإضافات'), 'علبة زيت', '', 0.35, true, '', null, 89),
+  ((select id from app.menu_categories where name='البطاطا والإضافات'), 'علبة مايونيز', '', 0.25, true, '', null, 90),
+  ((select id from app.menu_categories where name='البطاطا والإضافات'), 'إضافة تشيز', '', 0.25, true, '', null, 91),
+  ((select id from app.menu_categories where name='البطاطا والإضافات'), 'إضافة مقالي', '', 0.1, true, '', null, 92),
+  ((select id from app.menu_categories where name='البطاطا والإضافات'), 'إضافة فلافل على الساندويش', '', 0.05, true, 'حبتين', null, 93),
+  ((select id from app.menu_categories where name='البطاطا والإضافات'), 'كيس تمر', '', 0.5, true, '', null, 94),
+  ((select id from app.menu_categories where name='المشروبات'), 'مشروب غازي', '', 0.3, true, '', null, 95),
+  ((select id from app.menu_categories where name='المشروبات'), 'مي', '', 0.25, true, '', null, 96);
+
+insert into app.permissions(key, module, name_ar, sensitive) values
+  ('pos.web_orders', 'pos', 'استقبال طلبات الموقع (يشوف رقم الزبون وعنوانه)', true);
+insert into app.role_permissions(role_id, permission_key)
+  select id, 'pos.web_orders' from app.roles where key in ('owner','cashier','supervisor');
 
 -- مفتاح التشفير: يُولَّد داخل Supabase ولا يمر على أحد
 select vault.create_secret(encode(extensions.gen_random_bytes(32), 'hex'), 'pii_key', 'مفتاح تشفير البيانات الشخصية — خذ نسخة منه واحفظها خارج Supabase');
