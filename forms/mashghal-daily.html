@@ -1,19 +1,34 @@
-<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>ورقة شغل المشغل اليومية</title><style>
-@page{size:A4;margin:11mm}
-body{margin:0;font-family:'DejaVu Sans';direction:rtl}
-h1{margin:0 0 12px;text-align:center;font-size:25px;border:2.5px solid #000;border-radius:6px;padding:9px}
-.info{display:flex;justify-content:space-between;font-size:16px;font-weight:bold;margin-bottom:10px}
-table{border-collapse:collapse;width:100%;border:2.5px solid #000}
-th,td{border:1px solid #000;font-size:16px;height:29px}
-th{background:#eee;font-size:17px;padding:6px}
-.n{width:32px;text-align:center;font-weight:bold}.it{font-weight:bold;padding-right:10px}
-th:nth-child(2){width:34%}th:nth-child(3){width:15%}th:nth-child(4){width:15%}
-.band td{background:#f5f5f5;font-weight:bold;text-align:center;font-size:15px;height:26px}
-.sign{display:flex;justify-content:space-between;margin-top:16px;font-size:16px;font-weight:bold}
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>ورقة المشغل اليومية</title><style>
+@page{size:A4;margin:10mm}
+*{box-sizing:border-box}
+body{margin:0;font-family:'DejaVu Sans';direction:rtl;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.head{background:#1f3a2e;color:#fff;border-radius:8px;padding:12px 16px;display:flex;justify-content:space-between;align-items:center}
+.head h1{margin:0;font-size:24px}.head small{font-size:13px;opacity:.85}
+.head .brand{font-size:15px;font-weight:bold;border:1.5px solid #fff;border-radius:6px;padding:5px 10px}
+.info{display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;border:2px solid #1f3a2e;border-radius:8px;margin:10px 0;overflow:hidden}
+.info div{padding:9px 10px;font-size:14px;border-left:1px solid #1f3a2e}.info div:last-child{border:0}
+.info b{display:block;font-size:12px;color:#1f3a2e;margin-bottom:6px}
+.steps{display:flex;gap:8px;margin-bottom:10px;font-size:12.5px}
+.steps span{flex:1;border:1.5px solid #c9a227;background:#fdf6e0;border-radius:6px;padding:6px 8px}
+.steps b{color:#8a6d0b}
+table{border-collapse:collapse;width:100%;border:2px solid #1f3a2e}
+th{background:#1f3a2e;color:#fff;font-size:14px;padding:7px 4px;border:1px solid #1f3a2e}
+th small{display:block;font-weight:normal;font-size:11px;opacity:.85}
+td{border:1px solid #9aa;height:28.5px;font-size:15px}
+tr:nth-child(even) td{background:#f3f6f4}
+.n{width:30px;text-align:center;font-weight:bold;color:#1f3a2e}
+.it{width:30%;font-weight:bold;padding-right:10px}
+.old{width:18%;background:#fdf6e0!important}.new{width:18%;background:#e9f3ec!important}
+th.o{background:#8a6d0b}th.w{background:#2e6b4a}
+.band td{background:#e3e8e5!important;text-align:center;font-weight:bold;font-size:13px;height:24px}
+.bottom{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px;margin-top:10px;font-size:14px}
+.bottom div{border:2px solid #1f3a2e;border-radius:8px;padding:8px 10px;height:62px}
+.bottom b{color:#1f3a2e;font-size:13px}
 </style></head><body>
-<h1>مطعم فول ونار – شغل المشغل اليوم</h1>
-<div class="info"><span>الاسم: عبادة الجهماني</span><span>اليوم: ..................</span><span>التاريخ: ......./......./2026</span></div>
-<table><tr><th>#</th><th>الصنف</th><th>الكمية</th><th>الوزن</th><th>ملاحظات</th></tr><tr><td class="n">1</td><td class="it">حمص مطحون</td><td></td><td></td><td></td></tr><tr><td class="n">2</td><td class="it">مسبحة</td><td></td><td></td><td></td></tr><tr><td class="n">3</td><td class="it"></td><td></td><td></td><td></td></tr><tr><td class="n">4</td><td class="it">متبل</td><td></td><td></td><td></td></tr><tr><td class="n">5</td><td class="it">حمص حب</td><td></td><td></td><td></td></tr><tr><td class="n">6</td><td class="it">حمص بيروتي</td><td></td><td></td><td></td></tr><tr><td class="n">7</td><td class="it">فول</td><td></td><td></td><td></td></tr><tr><td class="n">8</td><td class="it">سلطة عادية</td><td></td><td></td><td></td></tr><tr><td class="n">9</td><td class="it">سلطة طحينية</td><td></td><td></td><td></td></tr><tr><td class="n">10</td><td class="it">شرحات بندورة</td><td></td><td></td><td></td></tr><tr><td class="n">11</td><td class="it">كبدة</td><td></td><td></td><td></td></tr><tr><td class="n">12</td><td class="it">نقانق وبيض</td><td></td><td></td><td></td></tr><tr><td class="n">13</td><td class="it">بيض مسلوق</td><td></td><td></td><td></td></tr><tr><td class="n">14</td><td class="it">تتبيلة خضراء</td><td></td><td></td><td></td></tr><tr><td class="n">15</td><td class="it">قلاية بندورة</td><td></td><td></td><td></td></tr><tr><td class="n">16</td><td class="it">بصل محشي</td><td></td><td></td><td></td></tr><tr><td class="n">17</td><td class="it">شرحات الليمون</td><td></td><td></td><td></td></tr><tr><td class="n">18</td><td class="it">مايونيز</td><td></td><td></td><td></td></tr><tr><td class="n">19</td><td class="it">فلافل مطحون</td><td></td><td></td><td></td></tr><tr><td class="n">20</td><td class="it">باذنجان</td><td></td><td></td><td></td></tr>
-<tr class="band"><td colspan="5">إشي ثاني اشتغلته اليوم</td></tr><tr><td class="n">21</td><td></td><td></td><td></td><td></td></tr><tr><td class="n">22</td><td></td><td></td><td></td><td></td></tr><tr><td class="n">23</td><td></td><td></td><td></td><td></td></tr><tr><td class="n">24</td><td></td><td></td><td></td><td></td></tr><tr><td class="n">25</td><td></td><td></td><td></td><td></td></tr></table>
-<div class="sign"><span>التوقيع: ....................</span><span>استلم المشرف: ....................</span></div>
+<div class="head"><div><h1>ورقة المشغل اليومية</h1><small>البايت المتبقي + شو تجهز اليوم</small></div><div class="brand">مطعم فول ونار</div></div>
+<div class="info"><div><b>معلم المشغل</b>عبادة الجهماني</div><div><b>اليوم</b>&nbsp;</div><div><b>التاريخ</b>...... / ...... / 2026</div><div><b>الدوام</b>من ....... لـ .......</div></div>
+<div class="steps"><span><b>1. أول ما توصل:</b> اكتب البايت المتبقي من امبارح</span><span><b>2. خلال الشغل:</b> اكتب وزن كل إشي جهزته</span><span><b>3. آخر الدوام:</b> وقّع وسلّم الورقة للمشرف</span></div>
+<table><tr><th>#</th><th>الصنف</th><th class="o">البايت المتبقي<small>من امبارح</small></th><th class="w">الوزن اللي تجهز<small>اليوم</small></th><th>ملاحظات</th></tr><tr><td class="n">1</td><td class="it">حمص مطحون</td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">2</td><td class="it">مسبحة</td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">3</td><td class="it"></td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">4</td><td class="it">متبل</td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">5</td><td class="it">حمص حب</td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">6</td><td class="it">حمص بيروتي</td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">7</td><td class="it">فول</td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">8</td><td class="it">سلطة عادية</td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">9</td><td class="it">سلطة طحينية</td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">10</td><td class="it">شرحات بندورة</td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">11</td><td class="it">كبدة</td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">12</td><td class="it">نقانق وبيض</td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">13</td><td class="it">بيض مسلوق</td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">14</td><td class="it">تتبيلة خضراء</td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">15</td><td class="it">قلاية بندورة</td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">16</td><td class="it">بصل محشي</td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">17</td><td class="it">شرحات الليمون</td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">18</td><td class="it">مايونيز</td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">19</td><td class="it">فلافل مطحون</td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">20</td><td class="it">باذنجان</td><td class="old"></td><td class="new"></td><td></td></tr>
+<tr class="band"><td colspan="5">أصناف ثانية اشتغلتها اليوم</td></tr><tr><td class="n">21</td><td class="it"></td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">22</td><td class="it"></td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">23</td><td class="it"></td><td class="old"></td><td class="new"></td><td></td></tr><tr><td class="n">24</td><td class="it"></td><td class="old"></td><td class="new"></td><td></td></tr></table>
+<div class="bottom"><div><b>نواقص / مواد خام بدها طلب:</b></div><div><b>توقيع المعلم:</b></div><div><b>استلم المشرف:</b></div></div>
 </body></html>
